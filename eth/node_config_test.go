@@ -2,6 +2,7 @@ package eth
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -191,6 +192,133 @@ func TestNodeConfig_GetDesiredFullTopics(t *testing.T) {
 
 			topics := cfg.getDesiredFullTopics(ssz)
 			tt.wantTopicsFunc(t, topics)
+		})
+	}
+}
+
+func TestNodeConfig_ResolveSubnetConfig(t *testing.T) {
+	ssz := encoder.SszNetworkEncoder{}
+	tests := []struct {
+		name               string
+		topic              string
+		subnetConfigs      map[string]*SubnetConfig
+		subscriptionTopics []string
+		wantSubnets        []uint64
+	}{
+		{
+			name:        "missing attestation config subscribes and advertises all",
+			topic:       p2p.GossipAttestationMessage,
+			wantSubnets: getAllSubnets(64),
+		},
+		{
+			name:  "random attestation config",
+			topic: p2p.GossipAttestationMessage,
+			subnetConfigs: map[string]*SubnetConfig{
+				p2p.GossipAttestationMessage: {Type: SubnetRandom, Count: 2},
+			},
+		},
+		{
+			name:  "static attestation config",
+			topic: p2p.GossipAttestationMessage,
+			subnetConfigs: map[string]*SubnetConfig{
+				p2p.GossipAttestationMessage: {Type: SubnetStatic, Subnets: []uint64{1, 5}},
+			},
+			wantSubnets: []uint64{1, 5},
+		},
+		{
+			name:  "all attestation config",
+			topic: p2p.GossipAttestationMessage,
+			subnetConfigs: map[string]*SubnetConfig{
+				p2p.GossipAttestationMessage: {Type: SubnetAll},
+			},
+			wantSubnets: getAllSubnets(64),
+		},
+		{
+			name:  "attestation topic not subscribed advertises nothing",
+			topic: p2p.GossipAttestationMessage,
+			subnetConfigs: map[string]*SubnetConfig{
+				p2p.GossipAttestationMessage: {Type: SubnetRandom, Count: 2},
+			},
+			subscriptionTopics: []string{p2p.GossipBlockMessage},
+			wantSubnets:        []uint64{},
+		},
+		{
+			name:        "missing sync committee config subscribes and advertises all",
+			topic:       p2p.GossipSyncCommitteeMessage,
+			wantSubnets: getAllSubnets(4),
+		},
+		{
+			name:               "sync committee topic not subscribed advertises nothing",
+			topic:              p2p.GossipSyncCommitteeMessage,
+			subscriptionTopics: []string{p2p.GossipAttestationMessage},
+			wantSubnets:        []uint64{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := setupTestNodeConfig()
+			cfg.SubnetConfigs = tt.subnetConfigs
+			cfg.SubscriptionTopics = tt.subscriptionTopics
+
+			resolved := cfg.resolveSubnetConfig(tt.topic)
+			if tt.wantSubnets != nil {
+				assert.ElementsMatch(t, tt.wantSubnets, resolved.Subnets)
+			}
+
+			// the advertised subnets must match the subscribed topics
+			topicFormat, err := topicFormatFromBase(tt.topic)
+			require.NoError(t, err)
+			totalSubnets, _ := HasSubnets(tt.topic)
+			topics := cfg.getDesiredFullTopics(ssz)
+			subscribed := make([]uint64, 0)
+			for subnet := uint64(0); subnet < totalSubnets; subnet++ {
+				if slices.Contains(topics, formatSubnetTopic(topicFormat, subnet, ssz)) {
+					subscribed = append(subscribed, subnet)
+				}
+			}
+			assert.ElementsMatch(t, subscribed, resolved.Subnets)
+		})
+	}
+}
+
+func TestNodeConfig_ResolveSubnetConfig_DataColumns(t *testing.T) {
+	tests := []struct {
+		name               string
+		subnetConfigs      map[string]*SubnetConfig
+		subscriptionTopics []string
+		wantCount          uint64
+	}{
+		{
+			name:      "missing config custodies all columns",
+			wantCount: 128,
+		},
+		{
+			name: "random config keeps the given cgc",
+			subnetConfigs: map[string]*SubnetConfig{
+				p2p.GossipDataColumnSidecarMessage: {Type: SubnetRandom, Count: 4},
+			},
+			wantCount: 4,
+		},
+		{
+			name: "topic not subscribed advertises cgc 0",
+			subnetConfigs: map[string]*SubnetConfig{
+				p2p.GossipDataColumnSidecarMessage: {Type: SubnetRandom, Count: 4},
+			},
+			subscriptionTopics: []string{p2p.GossipBlockMessage},
+			wantCount:          0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := setupTestNodeConfig()
+			cfg.BeaconConfig.DataColumnSidecarSubnetCount = 128
+			cfg.SubnetConfigs = tt.subnetConfigs
+			cfg.SubscriptionTopics = tt.subscriptionTopics
+
+			resolved := cfg.resolveSubnetConfig(p2p.GossipDataColumnSidecarMessage)
+			assert.Equal(t, tt.wantCount, resolved.Count)
 		})
 	}
 }
