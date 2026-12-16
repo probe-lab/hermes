@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 5 # in minutes
     services:
       s3:
-        image: localstack/localstack
+        image: localstack/localstack:4.4.0
         ports:
           - "127.0.0.1:4566:4566"
         env:
