@@ -272,7 +272,7 @@ func TestNodeConfig_ResolveSubnetConfig(t *testing.T) {
 			totalSubnets, _ := HasSubnets(tt.topic)
 			topics := cfg.getDesiredFullTopics(ssz)
 			subscribed := make([]uint64, 0)
-			for subnet := uint64(0); subnet < totalSubnets; subnet++ {
+			for subnet := range totalSubnets {
 				if slices.Contains(topics, formatSubnetTopic(topicFormat, subnet, ssz)) {
 					subscribed = append(subscribed, subnet)
 				}
