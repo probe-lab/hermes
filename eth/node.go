@@ -167,19 +167,6 @@ func NewNode(cfg *NodeConfig) (*Node, error) {
 		return nil, fmt.Errorf("extract ecdsa private key: %w", err)
 	}
 
-	attConfig, ok := cfg.SubnetConfigs[p2p.GossipAttestationMessage]
-	if !ok {
-		attConfig = new(SubnetConfig)
-	}
-	syncConfig, ok := cfg.SubnetConfigs[p2p.GossipSyncCommitteeMessage]
-	if !ok {
-		syncConfig = new(SubnetConfig)
-	}
-	columConfig, ok := cfg.SubnetConfigs[p2p.GossipDataColumnSidecarMessage]
-	if !ok {
-		columConfig = new(SubnetConfig)
-	}
-
 	// initialize the custom Prysm client to communicate with its API
 	pryClient, err := NewPrysmClientWithTLS(cfg.PrysmHost, cfg.PrysmPortHTTP, cfg.PrysmPortGRPC, cfg.PrysmUseTLS, cfg.DialTimeout, cfg.GenesisConfig)
 	if err != nil {
@@ -202,9 +189,9 @@ func NewNode(cfg *NodeConfig) (*Node, error) {
 		BeaconConfig:            cfg.BeaconConfig,
 		GenesisConfig:           cfg.GenesisConfig,
 		NetworkConfig:           cfg.NetworkConfig,
-		AttestationSubnetConfig: attConfig,
-		SyncSubnetConfig:        syncConfig,
-		ColumnSubnetConfig:      columConfig,
+		AttestationSubnetConfig: cfg.resolveSubnetConfig(p2p.GossipAttestationMessage),
+		SyncSubnetConfig:        cfg.resolveSubnetConfig(p2p.GossipSyncCommitteeMessage),
+		ColumnSubnetConfig:      cfg.resolveSubnetConfig(p2p.GossipDataColumnSidecarMessage),
 	}
 	chain, err := NewChain(ctx, chainCfg)
 	if err != nil {

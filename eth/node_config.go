@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -531,16 +532,49 @@ func (n *NodeConfig) composeEthTopicWithSubnet(base string, encoder encoder.Netw
 	return fmt.Sprintf(base, n.ForkDigest, subnet) + encoder.ProtocolSuffix()
 }
 
+// desiredBaseTopics returns the user-specified topics if any, otherwise the default list.
+func (n *NodeConfig) desiredBaseTopics() []string {
+	if len(n.SubscriptionTopics) > 0 {
+		return n.SubscriptionTopics
+	}
+	return desiredPubSubBaseTopics()
+}
+
+// resolveSubnetConfig returns the subnet config shared by the gossip subscriptions
+// and the ENR/MetaData advertisement, so both always match. Topics that are not
+// subscribed get an empty config, which advertises no subnets (or a cgc of 0).
+func (n *NodeConfig) resolveSubnetConfig(topicBase string) *SubnetConfig {
+	if !slices.Contains(n.desiredBaseTopics(), topicBase) {
+		return new(SubnetConfig)
+	}
+	if n.SubnetConfigs == nil {
+		n.SubnetConfigs = make(map[string]*SubnetConfig)
+	}
+	totalSubnets, _ := HasSubnets(topicBase)
+	config, ok := n.SubnetConfigs[topicBase]
+	if !ok {
+		config = &SubnetConfig{Type: SubnetAll}
+		n.SubnetConfigs[topicBase] = config
+	}
+	if topicBase == p2p.GossipDataColumnSidecarMessage {
+		// column subnets derive from the node ID and the cgc (Count),
+		// so they get computed once the ENR exists (GetColumnCustodySubnets)
+		if config.Type == SubnetAll {
+			config.Count = totalSubnets
+		}
+		return config
+	}
+	GetSubscribedSubnets(config, totalSubnets)
+	return config
+}
+
 func (n *NodeConfig) getDesiredFullTopics(encoder encoder.NetworkEncoding) []string {
 	var (
-		desiredTopics = desiredPubSubBaseTopics()
+		desiredTopics = n.desiredBaseTopics()
 		fullTopics    = make([]string, 0)
 	)
 
-	// If the user has specified a list of topics to subscribe to, use that instead of the default list.
 	if len(n.SubscriptionTopics) > 0 {
-		desiredTopics = n.SubscriptionTopics
-
 		slog.Info("Using user-specified topics", slog.Attr{Key: "topics", Value: slog.StringValue(strings.Join(desiredTopics, ", "))})
 	}
 

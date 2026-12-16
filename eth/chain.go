@@ -440,16 +440,11 @@ func (c *Chain) CurrentFork() chainFork {
 	return c.Fork
 }
 
-func (c *Chain) GetColumnCustodySubnets(nodeId enode.ID) []uint64 {
-	var err error
-	c.cfg.ColumnSubnetConfig.Subnets, err = dasguardian.CustodyColumnSubnetsSlice(nodeId, c.cfg.ColumnSubnetConfig.Count, c.cfg.BeaconConfig.DataColumnSidecarSubnetCount)
+func (c *Chain) GetColumnCustodySubnets(nodeId enode.ID) ([]uint64, error) {
+	subnets, err := dasguardian.CustodyColumnSubnetsSlice(nodeId, c.cfg.ColumnSubnetConfig.Count, c.cfg.BeaconConfig.DataColumnSidecarSubnetCount)
 	if err != nil {
-		slog.Error(
-			"error computing the custody of our node",
-			"node-id", nodeId.GoString(),
-			"cgc", c.cfg.ColumnSubnetConfig.Count,
-			"error", err.Error(),
-		)
+		return nil, fmt.Errorf("compute custody subnets (cgc %d): %w", c.cfg.ColumnSubnetConfig.Count, err)
 	}
-	return c.cfg.ColumnSubnetConfig.Subnets
+	c.cfg.ColumnSubnetConfig.Subnets = subnets
+	return subnets, nil
 }

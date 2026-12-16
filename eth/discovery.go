@@ -75,6 +75,11 @@ func NewDiscovery(privKey *ecdsa.PrivateKey, cfg *DiscoveryConfig) (*Discovery, 
 	}
 	cfg.Chain.RegisterChainUpgrade(d.forkUpdateSubs)
 
+	columns, err := cfg.Chain.GetColumnCustodySubnets(localNode.ID())
+	if err != nil {
+		return nil, err
+	}
+
 	slog.Info("Initialized new enode",
 		"id", localNode.ID().String(),
 		"ip", localNode.Node().IP().String(),
@@ -83,7 +88,7 @@ func NewDiscovery(privKey *ecdsa.PrivateKey, cfg *DiscoveryConfig) (*Discovery, 
 		"attnets", cfg.Chain.cfg.AttestationSubnetConfig.Subnets,
 		"syncnets", cfg.Chain.cfg.SyncSubnetConfig.Subnets,
 		"cgc", cfg.Chain.cfg.ColumnSubnetConfig.Count,
-		"columns", cfg.Chain.GetColumnCustodySubnets(localNode.ID()),
+		"columns", columns,
 	)
 
 	d.MeterDiscoveredPeers, err = cfg.Meter.Int64Counter("discovered_peers", metric.WithDescription("Total number of discovered peers"))
